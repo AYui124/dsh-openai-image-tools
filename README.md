@@ -11,6 +11,8 @@
 
 四个 ToolDefinition 携带非模型字段 `snowlumaCapability`，由插件自身声明中文名称、用途、插件包来源和风险。SnowLuma 等能力目录可在运行时动态读取这些 metadata；这不会改变模型看到的 tool schema，也不要求能力目录硬编码本插件或工具名。
 
+本插件声明需要 DeepSeek Harness `^0.3.0-rc.2`（见 `package.json` 的 `engines.dsh`）。
+
 ## 配置
 
 插件安装后，在主界面的“插件 → 已安装”中打开本插件，再点击 `dsh-openai-image-tools` 行的“配置”进入参数表单：
@@ -44,7 +46,7 @@
 - Workflow 文件：`publish.yml`
 - Environment：留空
 
-创建并发布 GitHub Release 时，Release Tag 必须与 `package.json` 版本一致，例如 `v1.2.0`。工作流会验证版本、安装依赖、运行检查与测试，然后将 scoped package 公开发布到 npm。
+创建并发布 GitHub Release 时，Release Tag 必须与 `package.json` 版本一致，例如 `v1.3.0`。工作流会验证版本、安装依赖、运行检查与测试，然后将 scoped package 公开发布到 npm。
 
 ## License
 

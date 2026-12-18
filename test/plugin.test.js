@@ -235,9 +235,30 @@ test('starts an async image job immediately and appends its image to the origina
     assert.equal(injections.length, 0)
     assert.equal(followups[0].role, 'user')
     assert.deepEqual(followups[0].source, { kind: 'user' })
+    assert.equal(followups[0].content[0].text, 'Background image job image-test-1 completed: a patient red panda')
     assert.equal(followups[0].content[1].type, 'image')
     assert.match(followups[0].content[1].attachment.attachmentId, /^sha256:/u)
     assert.match(outcome.result, /sha256:/u)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('shortens long prompts in async completion notices', { concurrency: false }, async () => {
+  const { ctx, definitions, agent, records, followups } = harness()
+  apply(ctx, config())
+  const originalFetch = globalThis.fetch
+  const prompt = '雨夜行驶中的出租车后排场景，一位成年女性望向窗外霓虹灯光'
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: [{ b64_json: encodedPng }] }), { status: 200 })
+  try {
+    const receipt = await definitions.get('generate_image_async').execute({ prompt }, execution(agent))
+    await records.get(receipt.job_id).done
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(followups.length, 1)
+    const text = followups[0].content[0].text
+    assert.equal(text, 'Background image job image-test-1 completed: 雨夜行驶中的出租车后排场景，一位成年女…')
+    assert.equal(text.includes(prompt), false)
+    assert.equal(text.includes('Generate image:'), false)
   } finally {
     globalThis.fetch = originalFetch
   }

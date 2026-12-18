@@ -332,31 +332,40 @@ function errorText(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
-function backgroundMessage(jobId, label, settled) {
+const PROMPT_SUMMARY_LIMIT = 20
+
+function promptSummary(prompt) {
+  const normalized = String(prompt).replace(/\s+/gu, ' ').trim()
+  const characters = Array.from(normalized)
+  if (characters.length <= PROMPT_SUMMARY_LIMIT) return normalized
+  return `${characters.slice(0, PROMPT_SUMMARY_LIMIT - 1).join('')}…`
+}
+
+function backgroundMessage(jobId, prompt, settled) {
   if (settled.value !== undefined) {
     return createUserMessage({
       content: [
-        { type: 'text', text: `Background image job ${jobId} (${label}) completed.` },
+        { type: 'text', text: `Background image job ${jobId} completed: ${promptSummary(prompt)}` },
         ...renderImages(undefined, settled.value).slice(1),
       ],
       source: { kind: 'user' },
     })
   }
   return createUserMessage({
-    content: [{ type: 'text', text: `Background image job ${jobId} (${label}) failed: ${errorText(settled.error)}` }],
+    content: [{ type: 'text', text: `Background image job ${jobId} failed: ${promptSummary(prompt)} — ${errorText(settled.error)}` }],
     source: { kind: 'user' },
   })
 }
 
-function deliverBackgroundResult(ctx, originAgent, jobId, label, settled) {
+function deliverBackgroundResult(ctx, originAgent, jobId, prompt, settled) {
   const owner = ctx.agents.get(originAgent.id)
   if (owner !== originAgent) return
-  const message = backgroundMessage(jobId, label, settled)
+  const message = backgroundMessage(jobId, prompt, settled)
   if (owner.status === 'idle') owner.followup(message)
   else owner.inject(message)
 }
 
-function startBackgroundImageJob(ctx, exec, label, operation) {
+function startBackgroundImageJob(ctx, exec, action, prompt, operation) {
   if (exec.agent === undefined) throw new Error('Background image generation requires an owning Agent session.')
   const originAgent = exec.agent
   const ownerId = originAgent.id
@@ -364,7 +373,7 @@ function startBackgroundImageJob(ctx, exec, label, operation) {
   let task
   const jobId = ctx.jobs.start({
     kind: 'image',
-    label,
+    label: `${action}: ${prompt}`,
     owner: ownerId,
     toolCall: { callId: exec.callId, rootCallId: exec.rootCallId ?? exec.callId },
     outputLimitBytes: 8 * 1024,
@@ -395,7 +404,7 @@ function startBackgroundImageJob(ctx, exec, label, operation) {
   })
   void ctx.jobs.wait(jobId, MAX_TIMER_MS, ownerId).then(async job => {
     const settled = await task
-    if (job.status === 'completed' || job.status === 'failed') deliverBackgroundResult(ctx, originAgent, jobId, label, settled)
+    if (job.status === 'completed' || job.status === 'failed') deliverBackgroundResult(ctx, originAgent, jobId, prompt, settled)
   }).catch(error => {
     ctx.logger?.warn?.(`background image job ${jobId} delivery failed: ${errorText(error)}`)
   })
@@ -424,7 +433,7 @@ function registerAsyncGenerateTool(ctx, config, migration, legacyValue) {
       assertCommonArgs(args, snapshot)
       const body = { model: args.model?.trim() || snapshot.model, prompt: args.prompt, ...optionalImageFields(args) }
       setResponseFormat(snapshot, body)
-      return startBackgroundImageJob(ctx, exec, `Generate image: ${args.prompt}`, async (signal, job) => {
+      return startBackgroundImageJob(ctx, exec, 'Generate image', args.prompt, async (signal, job) => {
         const response = await fetch(endpointURL(snapshot.baseURL, snapshot.generationPath), {
           method: 'POST',
           headers: requestHeaders(snapshot, true),
@@ -474,7 +483,7 @@ function registerAsyncEditTool(ctx, config, migration, legacyValue) {
       const images = []
       for (const path of args.image_paths) images.push(await loadWorkspaceImage(ctx, path, exec, snapshot.maxInputImageBytes))
       const mask = args.mask_path === undefined ? undefined : await loadWorkspaceImage(ctx, args.mask_path, exec, snapshot.maxInputImageBytes, true)
-      return startBackgroundImageJob(ctx, exec, `Edit image: ${args.prompt}`, async (signal, job) => {
+      return startBackgroundImageJob(ctx, exec, 'Edit image', args.prompt, async (signal, job) => {
         const form = new FormData()
         form.set('model', args.model?.trim() || snapshot.model)
         form.set('prompt', args.prompt)
